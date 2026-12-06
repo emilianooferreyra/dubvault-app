@@ -58,14 +58,15 @@ export default function PlayerScreen() {
   // shows the previous track's length while the next one starts.
   const duration = p.current.duration_ms / 1000 || p.status.duration;
   const cover = Math.min(width - Spacing.four * 2, 420);
+  const artwork = p.current.artwork_url ?? p.collection.artwork_url;
   // While a track loads the button already shows pause: the user asked to play.
   const showPause = p.wantsPlay;
 
   return (
     <View style={styles.container}>
       <StatusBar style="light" />
-      {p.collection.artwork_url ? (
-        <Image source={p.collection.artwork_url} style={StyleSheet.absoluteFill} blurRadius={60} contentFit="cover" />
+      {artwork ? (
+        <Image source={artwork} style={StyleSheet.absoluteFill} blurRadius={60} contentFit="cover" />
       ) : null}
       <View style={[StyleSheet.absoluteFill, styles.shade]} />
 
@@ -87,7 +88,7 @@ export default function PlayerScreen() {
         </View>
 
         <View style={styles.coverBox} {...swipeToClose.panHandlers}>
-          <Artwork url={p.collection.artwork_url} size={cover} style={styles.cover} />
+          <Artwork url={artwork} size={cover} style={styles.cover} />
         </View>
 
         <View style={styles.meta} {...swipeToClose.panHandlers}>

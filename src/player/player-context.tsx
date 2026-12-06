@@ -156,7 +156,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           title: item.title,
           artist: item.artist ?? undefined,
           albumTitle: q.collection.title,
-          artworkUrl: q.collection.artwork_url ?? undefined,
+          artworkUrl: item.artwork_url ?? q.collection.artwork_url ?? undefined,
         },
         // Next and previous track instead of +/-10 s: on a music queue the
         // lock screen buttons should move between songs. Where the player

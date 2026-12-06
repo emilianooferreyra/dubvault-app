@@ -41,6 +41,9 @@ export type PlayableItem = {
   artist: string | null;
   duration_ms: number;
   position: number;
+  // The track's own cover; null (or missing on older APIs) when it has none,
+  // and screens fall back to the collection's artwork.
+  artwork_url?: string | null;
 };
 
 export type CollectionPage = {

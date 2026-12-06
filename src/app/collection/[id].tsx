@@ -75,9 +75,9 @@ export default function CollectionScreen() {
               onPress={() => playFrom(index)}
               style={({ pressed }) => [
                 styles.row,
-                { backgroundColor: pressed || active ? theme.backgroundSelected : theme.backgroundElement },
+                pressed && { backgroundColor: theme.backgroundElement },
               ]}>
-              <Artwork url={item.artwork_url ?? summary?.artwork_url ?? null} size={44} />
+              <Artwork url={item.artwork_url ?? summary?.artwork_url ?? null} size={52} />
               <View style={styles.rowText}>
                 <ThemedText numberOfLines={1} style={active ? styles.active : undefined}>
                   {item.title}
@@ -102,19 +102,21 @@ export default function CollectionScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  list: { padding: Spacing.three, paddingBottom: MINI_PLAYER_SPACE + Spacing.four, gap: Spacing.two },
+  list: { padding: Spacing.three, paddingBottom: MINI_PLAYER_SPACE + Spacing.four },
   header: { gap: Spacing.three, marginBottom: Spacing.three },
   cover: { alignSelf: 'center' },
   titleRow: { flexDirection: 'row', alignItems: 'flex-end', gap: Spacing.three },
   titleText: { flex: 1 },
   play: { paddingVertical: Spacing.two, paddingHorizontal: Spacing.four, borderRadius: 999 },
+  // Flat rows, no cards: the covers carry the list.
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.three,
-    paddingVertical: Spacing.three,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.three,
+    paddingVertical: Spacing.two,
+    marginHorizontal: -Spacing.two,
+    paddingHorizontal: Spacing.two,
+    borderRadius: Spacing.two,
   },
   rowText: { flex: 1 },
   active: { fontWeight: 700 },

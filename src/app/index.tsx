@@ -42,7 +42,7 @@ export default function LibraryScreen() {
             onPress={() => router.push({ pathname: '/collection/[id]', params: { id: collection.id } })}
             style={({ pressed }) => [
               styles.row,
-              { backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement },
+              pressed && { backgroundColor: theme.backgroundElement },
             ]}>
             <Artwork url={collection.artwork_url} size={56} />
             <View style={styles.rowText}>
@@ -67,14 +67,16 @@ export default function LibraryScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  list: { padding: Spacing.three, paddingBottom: MINI_PLAYER_SPACE + Spacing.four, gap: Spacing.two },
+  list: { padding: Spacing.three, paddingBottom: MINI_PLAYER_SPACE + Spacing.four },
   sort: { paddingVertical: Spacing.two },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.three,
-    padding: Spacing.two,
-    borderRadius: Spacing.three,
+    paddingVertical: Spacing.two,
+    marginHorizontal: -Spacing.two,
+    paddingHorizontal: Spacing.two,
+    borderRadius: Spacing.two,
   },
   rowText: { flex: 1 },
 });

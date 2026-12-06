@@ -1,6 +1,7 @@
 import { usePathname, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Artwork } from '@/components/artwork';
@@ -27,7 +28,13 @@ export function MiniPlayer() {
   const showPause = p.wantsPlay;
 
   return (
-    <View pointerEvents="box-none" style={[styles.wrap, { bottom: insets.bottom + Spacing.two }]}>
+    // On iOS it sits just above the home indicator; Android keeps the full
+    // inset so three-button navigation never covers it. It fades in, so it
+    // does not pop over the player while that slides away.
+    <Animated.View
+      entering={FadeIn.duration(250)}
+      pointerEvents="box-none"
+      style={[styles.wrap, { bottom: miniPlayerBottom(insets.bottom) }]}>
       <Pressable
         onPress={() => router.push('/player')}
         style={[styles.bar, { backgroundColor: theme.backgroundElement }]}
@@ -61,8 +68,12 @@ export function MiniPlayer() {
           <View style={[styles.fill, { width: `${fraction * 100}%`, backgroundColor: theme.text }]} />
         </View>
       </Pressable>
-    </View>
+    </Animated.View>
   );
+}
+
+function miniPlayerBottom(inset: number) {
+  return Platform.OS === 'ios' ? Math.max(Spacing.two, inset - Spacing.three) : inset + Spacing.two;
 }
 
 const styles = StyleSheet.create({

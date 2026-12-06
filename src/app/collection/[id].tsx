@@ -77,6 +77,7 @@ export default function CollectionScreen() {
                 styles.row,
                 { backgroundColor: pressed || active ? theme.backgroundSelected : theme.backgroundElement },
               ]}>
+              <Artwork url={item.artwork_url ?? summary?.artwork_url ?? null} size={44} />
               <View style={styles.rowText}>
                 <ThemedText numberOfLines={1} style={active ? styles.active : undefined}>
                   {item.title}

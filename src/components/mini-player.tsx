@@ -33,7 +33,7 @@ export function MiniPlayer() {
         style={[styles.bar, { backgroundColor: theme.backgroundElement }]}
         accessibilityRole="button"
         accessibilityLabel={`Now playing: ${p.current.title}. Open player`}>
-        <Artwork url={p.collection.artwork_url} size={44} />
+        <Artwork url={p.current.artwork_url ?? p.collection.artwork_url} size={44} />
         <View style={styles.text}>
           <ThemedText type="smallBold" numberOfLines={1}>
             {p.current.title}

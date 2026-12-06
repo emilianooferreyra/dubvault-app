@@ -5,6 +5,8 @@ import { ApiError, getCollection, getStream, postPlay, type CollectionSummary, t
 
 // Restarting the track instead of going back happens after this many seconds.
 const RESTART_AFTER = 3;
+// Waits between retries of a collection page that failed to load.
+const PAGE_RETRY_MS = [1000, 2000, 4000, 8000, 16000];
 
 type Queue = {
   // Identifies one playCollection call, so pages fetched for an older queue
@@ -57,13 +59,18 @@ export function usePlayer() {
   return player;
 }
 
-function shuffled(indexes: number[], first: number) {
-  const rest = indexes.filter((i) => i !== first);
-  for (let i = rest.length - 1; i > 0; i--) {
+function shuffleAll<T>(values: T[]) {
+  const out = [...values];
+  for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [rest[i], rest[j]] = [rest[j], rest[i]];
+    [out[i], out[j]] = [out[j], out[i]];
   }
-  return [first, ...rest];
+  return out;
+}
+
+// Shuffles indexes but keeps first in front: the track the user picked.
+function shuffledFrom(indexes: number[], first: number) {
+  return [first, ...shuffleAll(indexes.filter((i) => i !== first))];
 }
 
 function inOrder(count: number) {
@@ -76,13 +83,31 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const player = useAudioPlayer(null);
   const status = useAudioPlayerStatus(player);
   const [queue, setQueue] = useState<Queue | null>(null);
+  // The same queue for code that runs after an await, where state is stale.
+  const queueRef = useRef<Queue | null>(null);
+  const commit = (q: Queue) => {
+    queueRef.current = q;
+    setQueue(q);
+  };
+  // Cursor of the collection pages not in the queue yet; null once complete.
+  const rest = useRef<{ id: number; collectionId: string; cursor: string } | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  // Queue id whose pages are being fetched, so only one fetch runs per queue.
+  const fetching = useRef<number | null>(null);
+  // Playback reached the last loaded track while more pages were on the way.
+  const waitingForPage = useRef(false);
   const [shuffle, setShuffle] = useState(false);
-  // Read by appendRest, which outlives the render that started it.
+  // Read by fetchRest, which outlives the render that started it.
   const shuffleRef = useRef(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingSeek, setPendingSeek] = useState<number | null>(null);
-  const [wantsPlay, setWantsPlay] = useState(false);
+  const [wantsPlay, setWantsPlayState] = useState(false);
+  const wantsPlayRef = useRef(false);
+  const setWantsPlay = (on: boolean) => {
+    wantsPlayRef.current = on;
+    setWantsPlayState(on);
+  };
   const seekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Ignores a stream answer that arrives after the user picked another track.
   const loadId = useRef(0);
@@ -102,7 +127,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const load = async (q: Queue) => {
     const id = ++loadId.current;
     const item = q.items[q.order[q.cursor]];
-    setQueue(q);
+    waitingForPage.current = false;
+    commit(q);
     setError(null);
     setLoading(true);
     setPendingSeek(null);
@@ -136,14 +162,79 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   };
 
   const go = (cursor: number) => {
-    if (!queue || cursor < 0 || cursor >= queue.order.length) return;
-    load({ ...queue, cursor });
+    const q = queueRef.current;
+    if (!q || cursor < 0 || cursor >= q.order.length) return;
+    load({ ...q, cursor });
+  };
+
+  // Fetches the remaining pages of a collection and appends them to the queue
+  // they belong to. New tracks join the play order at the end, all shuffled
+  // among themselves when shuffle is on. A failed page is retried with
+  // growing waits; if it still fails, the cursor is kept and the fetch starts
+  // again the next time the user asks for a track past the loaded ones.
+  const fetchRest = async (id: number) => {
+    if (fetching.current === id) return;
+    fetching.current = id;
+    let attempt = 0;
+    try {
+      while (rest.current?.id === id) {
+        const { collectionId, cursor } = rest.current;
+        let page;
+        try {
+          page = await getCollection(collectionId, cursor);
+        } catch (e) {
+          if (attempt >= PAGE_RETRY_MS.length) {
+            console.warn('collection page not loaded; will retry on demand', e);
+            return;
+          }
+          await new Promise((resolve) => setTimeout(resolve, PAGE_RETRY_MS[attempt++]));
+          continue;
+        }
+        attempt = 0;
+        const q = queueRef.current;
+        if (!q || q.id !== id) return;
+        const added = page.items.map((_, i) => q.items.length + i);
+        const grown = {
+          ...q,
+          items: [...q.items, ...page.items],
+          order: [...q.order, ...(shuffleRef.current ? shuffleAll(added) : added)],
+        };
+        rest.current = page.next_cursor ? { id, collectionId, cursor: page.next_cursor } : null;
+        setHasMore(!!page.next_cursor);
+        commit(grown);
+        if (waitingForPage.current) {
+          waitingForPage.current = false;
+          // A pause while waiting means the user does not want the next track yet.
+          if (wantsPlayRef.current && grown.cursor + 1 < grown.order.length) {
+            load({ ...grown, cursor: grown.cursor + 1 });
+          }
+        }
+      }
+    } finally {
+      if (fetching.current === id) fetching.current = null;
+    }
+  };
+
+  const morePending = (q: Queue | null) => !!q && rest.current?.id === q.id;
+
+  // Goes to the next track; at the end of what is loaded, waits for the next
+  // page when one is on the way. Returns false at the real end.
+  const advance = () => {
+    const q = queueRef.current;
+    if (!q) return false;
+    if (q.cursor + 1 < q.order.length) {
+      load({ ...q, cursor: q.cursor + 1 });
+      return true;
+    }
+    if (!morePending(q)) return false;
+    waitingForPage.current = true;
+    fetchRest(q.id);
+    return true;
   };
 
   // Moves to the next track when one ends, also with the screen off.
   const onFinish = useEffectEvent(() => {
-    if (queue && queue.cursor + 1 < queue.order.length) load({ ...queue, cursor: queue.cursor + 1 });
-    else setWantsPlay(false);
+    if (!advance()) setWantsPlay(false);
   });
   useEffect(() => {
     const sub = player.addListener('playbackStatusUpdate', (s) => {
@@ -151,30 +242,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     });
     return () => sub.remove();
   }, [player]);
-
-  // Fetches the remaining pages of a collection and appends them to the queue
-  // it was started for. New tracks join the play order at the end, shuffled
-  // among themselves when shuffle is on.
-  const appendRest = async (id: number, collectionId: string, cursor: string) => {
-    let next: string | null | undefined = cursor;
-    try {
-      while (next && id === queueId.current) {
-        const page = await getCollection(collectionId, next);
-        next = page.next_cursor;
-        setQueue((q) => {
-          if (!q || q.id !== id) return q;
-          const added = page.items.map((_, i) => q.items.length + i);
-          return {
-            ...q,
-            items: [...q.items, ...page.items],
-            order: [...q.order, ...(shuffleRef.current ? shuffled(added, added[0]) : added)],
-          };
-        });
-      }
-    } catch (e) {
-      console.warn('rest of the collection not loaded', e);
-    }
-  };
 
   const value: Player = {
     collection: queue?.collection ?? null,
@@ -185,20 +252,24 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     wantsPlay,
     loading,
     error,
-    hasNext: !!queue && queue.cursor + 1 < queue.order.length,
+    hasNext: !!queue && (queue.cursor + 1 < queue.order.length || hasMore),
     playCollection: (collection, items, startIndex, nextCursor) => {
       if (queue?.collection.id === collection.id && current?.id === items[startIndex]?.id) {
         if (!wantsPlay && !error) {
           setWantsPlay(true);
           player.play();
         }
+        // Pages that failed earlier get another try.
+        if (morePending(queue)) fetchRest(queue.id);
         return false;
       }
       const all = inOrder(items.length);
-      const order = shuffle ? shuffled(all, startIndex) : all;
+      const order = shuffle ? shuffledFrom(all, startIndex) : all;
       const id = ++queueId.current;
+      rest.current = nextCursor ? { id, collectionId: collection.id, cursor: nextCursor } : null;
+      setHasMore(!!nextCursor);
       load({ id, collection, items, order, cursor: shuffle ? 0 : startIndex });
-      if (nextCursor) appendRest(id, collection.id, nextCursor);
+      if (nextCursor) fetchRest(id);
       return true;
     },
     toggle: () => {
@@ -213,7 +284,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
     },
     next: () => {
-      if (queue) go(queue.cursor + 1);
+      advance();
     },
     previous: () => {
       if (!queue) return;
@@ -238,8 +309,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (!queue) return;
       // Keeps the current track and reorders what comes after it.
       const playing = queue.order[queue.cursor];
-      const order = on ? shuffled(inOrder(queue.items.length), playing) : inOrder(queue.items.length);
-      setQueue({ ...queue, order, cursor: order.indexOf(playing) });
+      const order = on ? shuffledFrom(inOrder(queue.items.length), playing) : inOrder(queue.items.length);
+      commit({ ...queue, order, cursor: order.indexOf(playing) });
     },
   };
 

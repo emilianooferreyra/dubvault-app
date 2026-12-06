@@ -159,8 +159,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           artworkUrl: q.collection.artwork_url ?? undefined,
         },
         // Next and previous track instead of +/-10 s: on a music queue the
-        // lock screen buttons should move between songs.
-        { showNextTrack: true, showPreviousTrack: true },
+        // lock screen buttons should move between songs. Where the player
+        // cannot report track buttons (Android, see patches/), expo-audio
+        // falls back to the seek buttons.
+        { showNextTrack: true, showPreviousTrack: true, showSeekForward: true, showSeekBackward: true },
       );
       player.play();
       postPlay(item.id, q.collection.id).catch((e) => console.warn('play not reported', e));

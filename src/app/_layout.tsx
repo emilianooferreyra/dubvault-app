@@ -17,9 +17,13 @@ export default function RootLayout() {
         <Stack>
           <Stack.Screen name="index" options={{ title: 'Your Library', headerLargeTitle: true }} />
           <Stack.Screen name="collection/[id]" options={{ title: '', headerBackTitle: 'Library' }} />
-          {/* Full screen, not a sheet: the sheet's swipe-down took over drags on the
-              seek bar. The player closes with its own swipe on the top part. */}
-          <Stack.Screen name="player" options={{ presentation: 'fullScreenModal', headerShown: false }} />
+          {/* Not a sheet: the sheet's swipe-down took over drags on the seek bar.
+              Transparent, so the screen behind shows while the player's own
+              swipe on its top part drags it down. */}
+          <Stack.Screen
+            name="player"
+            options={{ presentation: 'transparentModal', animation: 'slide_from_bottom', headerShown: false }}
+          />
         </Stack>
         <MiniPlayer />
       </PlayerProvider>

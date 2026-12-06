@@ -4,6 +4,8 @@ import { StatusBar } from 'expo-status-bar';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useRef, useState } from 'react';
 import {
+  Animated,
+  Easing,
   PanResponder,
   Pressable,
   StyleSheet,
@@ -28,21 +30,37 @@ const RAIL = 'rgba(255,255,255,0.25)';
 const CLOSE_DISTANCE = 80;
 const CLOSE_VELOCITY = 0.8;
 
-const FROM = { playlist: 'Playing from playlist', album: 'Playing from album', podcast: 'Playing from podcast' };
-
 export default function PlayerScreen() {
   const router = useRouter();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const p = usePlayer();
+  // The player follows the finger down, with the screen behind it showing
+  // through, and slides away before the route closes. The native dismissal
+  // then has nothing left to animate, so there is no second jump.
+  const [offset] = useState(() => new Animated.Value(0));
+  const [close] = useState(() => (velocity = 0) => {
+    Animated.timing(offset, {
+      toValue: height,
+      duration: Math.max(180, 320 - velocity * 60),
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) router.back();
+    });
+  });
   // Swipe down on the top part (header, cover, title) closes the player. The
   // seek bar and the controls below are left alone, so dragging them never
   // closes it by accident.
   const [swipeToClose] = useState(() =>
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, g) => g.dy > 8 && g.dy > Math.abs(g.dx),
+      onPanResponderMove: (_, g) => offset.setValue(Math.max(0, g.dy)),
       onPanResponderRelease: (_, g) => {
-        if (g.dy > CLOSE_DISTANCE || g.vy > CLOSE_VELOCITY) router.back();
+        if (g.dy > CLOSE_DISTANCE || g.vy > CLOSE_VELOCITY) close(g.vy);
+        else Animated.spring(offset, { toValue: 0, bounciness: 4, useNativeDriver: true }).start();
       },
+      onPanResponderTerminate: () =>
+        Animated.spring(offset, { toValue: 0, bounciness: 4, useNativeDriver: true }).start(),
     }),
   );
 
@@ -63,7 +81,7 @@ export default function PlayerScreen() {
   const showPause = p.wantsPlay;
 
   return (
-    <View style={styles.container}>
+    <Animated.View style={[styles.container, { transform: [{ translateY: offset }] }]}>
       <StatusBar style="light" />
       {artwork ? (
         <Image source={artwork} style={StyleSheet.absoluteFill} blurRadius={60} contentFit="cover" />
@@ -76,10 +94,9 @@ export default function PlayerScreen() {
             label="Close player"
             icon={{ ios: 'chevron.down', android: 'keyboard_arrow_down' }}
             size={26}
-            onPress={router.back}
+            onPress={() => close()}
           />
           <View style={styles.headerText}>
-            <Text style={styles.from}>{FROM[p.collection.type].toUpperCase()}</Text>
             <Text style={styles.headerTitle} numberOfLines={1}>
               {p.collection.title}
             </Text>
@@ -141,7 +158,7 @@ export default function PlayerScreen() {
 
         {p.error ? <Text style={styles.error}>{p.error}</Text> : null}
       </SafeAreaView>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -235,15 +252,14 @@ function SeekBar({ current, duration, onSeek }: { current: number; duration: num
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#121212' },
+  container: { flex: 1, backgroundColor: '#121212', overflow: 'hidden' },
   center: { alignItems: 'center', justifyContent: 'center' },
   shade: { backgroundColor: 'rgba(0,0,0,0.45)' },
   safe: { flex: 1, paddingHorizontal: Spacing.four, justifyContent: 'space-between', paddingBottom: Spacing.four },
   header: { flexDirection: 'row', alignItems: 'center', paddingTop: Spacing.two },
   headerSide: { width: 44 },
   headerText: { flex: 1, alignItems: 'center' },
-  from: { color: FG_DIM, fontSize: 11, fontWeight: 600, letterSpacing: 1 },
-  headerTitle: { color: FG, fontSize: 14, fontWeight: 700 },
+  headerTitle: { color: FG_DIM, fontSize: 14, fontWeight: 600 },
   coverBox: { alignItems: 'center' },
   cover: {
     shadowColor: '#000',

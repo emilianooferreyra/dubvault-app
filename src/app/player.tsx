@@ -1,0 +1,231 @@
+import { Image } from 'expo-image';
+import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { SymbolView, type SymbolViewProps } from 'expo-symbols';
+import { useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type GestureResponderEvent,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { Artwork } from '@/components/artwork';
+import { Spacing } from '@/constants/theme';
+import { clock } from '@/lib/format';
+import { usePlayer } from '@/player/player-context';
+
+// The player always sits on the blurred cover, so its colors are fixed.
+const FG = '#ffffff';
+const FG_DIM = 'rgba(255,255,255,0.6)';
+const RAIL = 'rgba(255,255,255,0.25)';
+
+const FROM = { playlist: 'Playing from playlist', album: 'Playing from album', podcast: 'Playing from podcast' };
+
+export default function PlayerScreen() {
+  const router = useRouter();
+  const { width } = useWindowDimensions();
+  const p = usePlayer();
+
+  if (!p.current || !p.collection) {
+    return (
+      <View style={[styles.container, styles.center]}>
+        <Text style={styles.dim}>Nothing is playing.</Text>
+      </View>
+    );
+  }
+
+  // Before the stream loads, the catalog duration stands in for the player's.
+  const duration = p.status.duration || p.current.duration_ms / 1000;
+  const cover = Math.min(width - Spacing.four * 2, 420);
+  const waiting = p.loading || (p.status.isBuffering && !p.status.isLoaded);
+
+  return (
+    <View style={styles.container}>
+      <StatusBar style="light" />
+      {p.collection.artwork_url ? (
+        <Image source={p.collection.artwork_url} style={StyleSheet.absoluteFill} blurRadius={60} contentFit="cover" />
+      ) : null}
+      <View style={[StyleSheet.absoluteFill, styles.shade]} />
+
+      <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+        <View style={styles.header}>
+          <IconButton icon={{ ios: 'chevron.down', android: 'keyboard_arrow_down' }} size={26} onPress={router.back} />
+          <View style={styles.headerText}>
+            <Text style={styles.from}>{FROM[p.collection.type].toUpperCase()}</Text>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              {p.collection.title}
+            </Text>
+          </View>
+          <View style={styles.headerSide} />
+        </View>
+
+        <View style={styles.coverBox}>
+          <Artwork url={p.collection.artwork_url} size={cover} style={styles.cover} />
+        </View>
+
+        <View style={styles.meta}>
+          <Text style={styles.title} numberOfLines={1}>
+            {p.current.title}
+          </Text>
+          <Text style={styles.artist} numberOfLines={1}>
+            {p.current.artist ?? p.collection.artist ?? ''}
+          </Text>
+        </View>
+
+        <SeekBar current={p.status.currentTime} duration={duration} onSeek={p.seek} />
+
+        <View style={styles.transport}>
+          <IconButton
+            icon={{ ios: 'shuffle', android: 'shuffle' }}
+            size={22}
+            color={p.shuffle ? FG : FG_DIM}
+            onPress={p.toggleShuffle}
+            dot={p.shuffle}
+          />
+          <IconButton icon={{ ios: 'backward.fill', android: 'skip_previous' }} size={34} onPress={p.previous} />
+          <Pressable onPress={p.toggle} style={({ pressed }) => [styles.play, pressed && styles.pressed]} hitSlop={8}>
+            {waiting ? (
+              <ActivityIndicator color="#000" />
+            ) : (
+              <SymbolView
+                name={p.status.playing ? { ios: 'pause.fill', android: 'pause' } : { ios: 'play.fill', android: 'play_arrow' }}
+                size={34}
+                tintColor="#000"
+              />
+            )}
+          </Pressable>
+          <IconButton
+            icon={{ ios: 'forward.fill', android: 'skip_next' }}
+            size={34}
+            onPress={p.next}
+            disabled={!p.hasNext}
+          />
+          <View style={styles.side} />
+        </View>
+
+        {p.error ? <Text style={styles.error}>{p.error}</Text> : null}
+      </SafeAreaView>
+    </View>
+  );
+}
+
+function IconButton({
+  icon,
+  size,
+  onPress,
+  color = FG,
+  disabled,
+  dot,
+}: {
+  icon: SymbolViewProps['name'];
+  size: number;
+  onPress: () => void;
+  color?: string;
+  disabled?: boolean;
+  dot?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={12}
+      style={({ pressed }) => [styles.side, { opacity: disabled ? 0.3 : pressed ? 0.5 : 1 }]}>
+      <SymbolView name={icon} size={size} tintColor={color} />
+      {dot ? <View style={styles.dot} /> : null}
+    </Pressable>
+  );
+}
+
+// Touch or drag anywhere on the bar: the time follows the finger and the
+// player seeks when it lifts.
+function SeekBar({ current, duration, onSeek }: { current: number; duration: number; onSeek: (s: number) => void }) {
+  const [width, setWidth] = useState(0);
+  const [dragging, setDragging] = useState<number | null>(null);
+
+  const at = (e: GestureResponderEvent) =>
+    width && duration ? Math.min(1, Math.max(0, e.nativeEvent.locationX / width)) * duration : 0;
+
+  const shown = dragging ?? current;
+  const fraction = duration ? Math.min(1, shown / duration) : 0;
+  const thumb = dragging === null ? 12 : 20;
+
+  return (
+    <View>
+      <View
+        style={styles.seekArea}
+        onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+        onStartShouldSetResponder={() => true}
+        onMoveShouldSetResponder={() => true}
+        onResponderTerminationRequest={() => false}
+        onResponderGrant={(e) => setDragging(at(e))}
+        onResponderMove={(e) => setDragging(at(e))}
+        onResponderRelease={(e) => {
+          onSeek(at(e));
+          setDragging(null);
+        }}
+        onResponderTerminate={() => setDragging(null)}>
+        <View pointerEvents="none" style={styles.rail}>
+          <View style={[styles.fill, { width: fraction * width }]} />
+        </View>
+        <View
+          pointerEvents="none"
+          style={[
+            styles.thumb,
+            { width: thumb, height: thumb, borderRadius: thumb / 2, left: fraction * width - thumb / 2 },
+          ]}
+        />
+      </View>
+      <View style={styles.times}>
+        <Text style={styles.time}>{clock(shown)}</Text>
+        <Text style={styles.time}>-{clock(Math.max(0, duration - shown))}</Text>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#121212' },
+  center: { alignItems: 'center', justifyContent: 'center' },
+  shade: { backgroundColor: 'rgba(0,0,0,0.45)' },
+  safe: { flex: 1, paddingHorizontal: Spacing.four, justifyContent: 'space-between', paddingBottom: Spacing.four },
+  header: { flexDirection: 'row', alignItems: 'center', paddingTop: Spacing.two },
+  headerSide: { width: 44 },
+  headerText: { flex: 1, alignItems: 'center' },
+  from: { color: FG_DIM, fontSize: 11, fontWeight: 600, letterSpacing: 1 },
+  headerTitle: { color: FG, fontSize: 14, fontWeight: 700 },
+  coverBox: { alignItems: 'center' },
+  cover: {
+    shadowColor: '#000',
+    shadowOpacity: 0.5,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 12 },
+  },
+  meta: { gap: Spacing.one },
+  title: { color: FG, fontSize: 24, fontWeight: 700 },
+  artist: { color: FG_DIM, fontSize: 18, fontWeight: 500 },
+  seekArea: { height: 28, justifyContent: 'center' },
+  rail: { height: 4, borderRadius: 2, backgroundColor: RAIL, overflow: 'hidden' },
+  fill: { height: 4, backgroundColor: FG },
+  thumb: { position: 'absolute', backgroundColor: FG },
+  times: { flexDirection: 'row', justifyContent: 'space-between' },
+  time: { color: FG_DIM, fontSize: 12, fontVariant: ['tabular-nums'] },
+  transport: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  side: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  dot: { position: 'absolute', bottom: 2, width: 4, height: 4, borderRadius: 2, backgroundColor: FG },
+  play: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    backgroundColor: FG,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pressed: { transform: [{ scale: 0.94 }] },
+  error: { color: FG_DIM, textAlign: 'center', fontSize: 14 },
+  dim: { color: FG_DIM },
+});

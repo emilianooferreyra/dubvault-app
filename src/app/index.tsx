@@ -1,98 +1,79 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
+import { Artwork } from '@/components/artwork';
+import { ListFooter } from '@/components/list-footer';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { getLibrary, type LibrarySort } from '@/lib/api';
+import { collectionLine } from '@/lib/format';
+import { usePages } from '@/lib/use-pages';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
-}
+const SORT_LABEL: Record<LibrarySort, string> = { recent: 'Recent', added: 'Recently added' };
 
-export default function HomeScreen() {
+export default function LibraryScreen() {
+  const router = useRouter();
+  const theme = useTheme();
+  const [sort, setSort] = useState<LibrarySort>('recent');
+  const library = usePages(sort, (cursor) => getLibrary(sort, cursor));
+
   return (
     <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
-
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
+      <FlatList
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={styles.list}
+        data={library.items}
+        keyExtractor={(item) => item.collection.id}
+        onEndReached={library.more}
+        onEndReachedThreshold={0.5}
+        ListHeaderComponent={
+          <Pressable onPress={() => setSort(sort === 'recent' ? 'added' : 'recent')} style={styles.sort}>
+            <ThemedText type="small" themeColor="textSecondary">
+              Sort: {SORT_LABEL[sort]}
+            </ThemedText>
+          </Pressable>
+        }
+        renderItem={({ item: { collection } }) => (
+          <Pressable
+            onPress={() => router.push({ pathname: '/collection/[id]', params: { id: collection.id } })}
+            style={({ pressed }) => [
+              styles.row,
+              { backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement },
+            ]}>
+            <Artwork url={collection.artwork_url} size={56} />
+            <View style={styles.rowText}>
+              <ThemedText numberOfLines={1}>{collection.title}</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+                {collectionLine(collection)}
+              </ThemedText>
+            </View>
+          </Pressable>
+        )}
+        ListFooterComponent={<ListFooter loading={library.loading} error={library.error} onRetry={library.retry} />}
+        ListEmptyComponent={
+          library.loading || library.error ? undefined : (
+            <ThemedText themeColor="textSecondary">Your library is empty.</ThemedText>
+          )
+        }
+      />
     </ThemedView>
   );
 }
 
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
+  container: { flex: 1 },
+  list: { padding: Spacing.three, gap: Spacing.two },
+  sort: { paddingVertical: Spacing.two },
+  row: {
     flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
     alignItems: 'center',
     gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
+    padding: Spacing.two,
+    borderRadius: Spacing.three,
   },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
-  },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
-  },
+  rowText: { flex: 1 },
 });

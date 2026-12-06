@@ -94,7 +94,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [hasMore, setHasMore] = useState(false);
   // Queue id whose pages are being fetched, so only one fetch runs per queue.
   const fetching = useRef<number | null>(null);
-  // Playback reached the last loaded track while more pages were on the way.
+  // Next was asked for (by the user or because a track ended) past the loaded
+  // tracks while more pages were on the way. A pause cancels it.
   const waitingForPage = useRef(false);
   const [shuffle, setShuffle] = useState(false);
   // Read by fetchRest, which outlives the render that started it.
@@ -102,12 +103,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingSeek, setPendingSeek] = useState<number | null>(null);
-  const [wantsPlay, setWantsPlayState] = useState(false);
-  const wantsPlayRef = useRef(false);
-  const setWantsPlay = (on: boolean) => {
-    wantsPlayRef.current = on;
-    setWantsPlayState(on);
-  };
+  const [wantsPlay, setWantsPlay] = useState(false);
   const seekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Ignores a stream answer that arrives after the user picked another track.
   const loadId = useRef(0);
@@ -204,10 +200,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         commit(grown);
         if (waitingForPage.current) {
           waitingForPage.current = false;
-          // A pause while waiting means the user does not want the next track yet.
-          if (wantsPlayRef.current && grown.cursor + 1 < grown.order.length) {
-            load({ ...grown, cursor: grown.cursor + 1 });
-          }
+          if (grown.cursor + 1 < grown.order.length) load({ ...grown, cursor: grown.cursor + 1 });
         }
       }
     } finally {
@@ -276,6 +269,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (!current) return;
       if (error) return go(queue!.cursor);
       if (wantsPlay) {
+        // Also drops a pending move to a track that is still loading.
+        waitingForPage.current = false;
         setWantsPlay(false);
         player.pause();
       } else {

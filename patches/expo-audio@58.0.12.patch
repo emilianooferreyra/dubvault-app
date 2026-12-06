@@ -1,0 +1,68 @@
+diff --git a/build/AudioModule.types.d.ts b/build/AudioModule.types.d.ts
+index 0d63c9b949cfae7a101902fc3bb70fcf46094f68..805a70a9fbee3815fa3ca73bae7f2b945170f8e9 100644
+--- a/build/AudioModule.types.d.ts
++++ b/build/AudioModule.types.d.ts
+@@ -222,6 +222,10 @@ export type AudioEvents = {
+     playbackStatusUpdate(status: AudioStatus): void;
+     /** Fired when audio sampling is enabled and new sample data is available. */
+     audioSampleUpdate(data: AudioSample): void;
++    /** Fired when the lock screen next track button is pressed (shown with `showNextTrack`). */
++    remoteNextTrack(): void;
++    /** Fired when the lock screen previous track button is pressed (shown with `showPreviousTrack`). */
++    remotePreviousTrack(): void;
+ };
+ export declare class AudioRecorder extends SharedObject<RecordingEvents> {
+     /**
+diff --git a/ios/AudioPlayer.swift b/ios/AudioPlayer.swift
+index 0f68a52003416eb0e7be03d44dba1be76cd38116..f2ead144f998cc6c4f7e61444fcd56df8cb03f1a 100644
+--- a/ios/AudioPlayer.swift
++++ b/ios/AudioPlayer.swift
+@@ -4,6 +4,8 @@ import Combine
+ private enum AudioConstants {
+   static let playbackStatus = "playbackStatusUpdate"
+   static let audioSample = "audioSampleUpdate"
++  static let remoteNextTrack = "remoteNextTrack"
++  static let remotePreviousTrack = "remotePreviousTrack"
+ }
+ 
+ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+@@ -171,6 +173,24 @@ public class AudioPlayer: SharedRef<AVPlayer>, Playable, LockScreenPlayable {
+     ]
+   }
+ 
++  // Lock screen next/previous track. The app keeps its own queue, so the
++  // player only reports which button was pressed.
++  var supportsNextTrack: Bool {
++    true
++  }
++
++  var supportsPreviousTrack: Bool {
++    true
++  }
++
++  func nextTrack() {
++    self.emit(event: AudioConstants.remoteNextTrack, payload: [String: Any]())
++  }
++
++  func previousTrack() {
++    self.emit(event: AudioConstants.remotePreviousTrack, payload: [String: Any]())
++  }
++
+   func setActiveForLockScreen(_ active: Bool = true, metadata: Metadata? = nil, options: LockScreenOptions?) {
+     self.metadata = metadata
+     self.isActiveForLockScreen = active
+diff --git a/src/AudioModule.types.ts b/src/AudioModule.types.ts
+index 3194a8ebd1b91793d03a1692c563b5d2e83c2738..194f2cb5126533f86bc1ac8f81b6f75f7ffe6ea8 100644
+--- a/src/AudioModule.types.ts
++++ b/src/AudioModule.types.ts
+@@ -281,6 +281,10 @@ export type AudioEvents = {
+   playbackStatusUpdate(status: AudioStatus): void;
+   /** Fired when audio sampling is enabled and new sample data is available. */
+   audioSampleUpdate(data: AudioSample): void;
++  /** Fired when the lock screen next track button is pressed (shown with `showNextTrack`). */
++  remoteNextTrack(): void;
++  /** Fired when the lock screen previous track button is pressed (shown with `showPreviousTrack`). */
++  remotePreviousTrack(): void;
+ };
+ 
+ export declare class AudioRecorder extends SharedObject<RecordingEvents> {

@@ -158,7 +158,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           albumTitle: q.collection.title,
           artworkUrl: q.collection.artwork_url ?? undefined,
         },
-        { showSeekForward: true, showSeekBackward: true },
+        // Next and previous track instead of +/-10 s: on a music queue the
+        // lock screen buttons should move between songs.
+        { showNextTrack: true, showPreviousTrack: true },
       );
       player.play();
       postPlay(item.id, q.collection.id).catch((e) => console.warn('play not reported', e));
@@ -245,6 +247,31 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const onFinish = useEffectEvent(() => {
     if (!advance()) setWantsPlay(false);
   });
+  // Restarts the track after RESTART_AFTER seconds or on the first track,
+  // otherwise goes to the previous one.
+  const previous = () => {
+    const q = queueRef.current;
+    if (!q) return;
+    if (status.currentTime > RESTART_AFTER || q.cursor === 0) {
+      player.seekTo(0);
+    } else {
+      go(q.cursor - 1);
+    }
+  };
+
+  // Lock screen next/previous buttons work like the ones in the app.
+  const onRemoteNext = useEffectEvent(() => {
+    advance();
+  });
+  const onRemotePrevious = useEffectEvent(() => previous());
+  useEffect(() => {
+    const subs = [
+      player.addListener('remoteNextTrack', () => onRemoteNext()),
+      player.addListener('remotePreviousTrack', () => onRemotePrevious()),
+    ];
+    return () => subs.forEach((s) => s.remove());
+  }, [player]);
+
   useEffect(() => {
     const sub = player.addListener('playbackStatusUpdate', (s) => {
       if (s.didJustFinish) onFinish();
@@ -306,14 +333,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     next: () => {
       advance();
     },
-    previous: () => {
-      if (!queue) return;
-      if (status.currentTime > RESTART_AFTER || queue.cursor === 0) {
-        player.seekTo(0);
-      } else {
-        go(queue.cursor - 1);
-      }
-    },
+    previous,
     seek: (seconds) => {
       setPendingSeek(seconds);
       seekTarget.current = seconds;

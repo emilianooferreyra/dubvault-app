@@ -5,6 +5,7 @@ import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useRef, useState } from 'react';
 import {
   Animated,
+  Dimensions,
   Easing,
   PanResponder,
   Pressable,
@@ -32,15 +33,17 @@ const CLOSE_VELOCITY = 0.8;
 
 export default function PlayerScreen() {
   const router = useRouter();
-  const { width, height } = useWindowDimensions();
+  const { width } = useWindowDimensions();
   const p = usePlayer();
   // The player follows the finger down, with the screen behind it showing
   // through, and slides away before the route closes. The native dismissal
   // then has nothing left to animate, so there is no second jump.
   const [offset] = useState(() => new Animated.Value(0));
+  // The saved close callback asks for the window height when it runs, so a
+  // window resized after mount still slides the player fully away.
   const [close] = useState(() => (velocity = 0) => {
     Animated.timing(offset, {
-      toValue: height,
+      toValue: Dimensions.get('window').height,
       duration: Math.max(180, 320 - velocity * 60),
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,

@@ -23,7 +23,7 @@ export default function CollectionScreen() {
 
   const playFrom = (index: number) => {
     if (!summary) return;
-    player.playCollection(summary, page.items, index);
+    player.playCollection(summary, page.items, index, page.cursor);
     router.push('/player');
   };
 

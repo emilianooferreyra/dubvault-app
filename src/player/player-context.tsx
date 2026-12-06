@@ -1,12 +1,15 @@
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus, type AudioStatus } from 'expo-audio';
 import { createContext, use, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 
-import { ApiError, getStream, postPlay, type CollectionSummary, type PlayableItem } from '@/lib/api';
+import { ApiError, getCollection, getStream, postPlay, type CollectionSummary, type PlayableItem } from '@/lib/api';
 
 // Restarting the track instead of going back happens after this many seconds.
 const RESTART_AFTER = 3;
 
 type Queue = {
+  // Identifies one playCollection call, so pages fetched for an older queue
+  // are not appended to a newer one.
+  id: number;
   collection: CollectionSummary;
   items: PlayableItem[];
   // Indexes into items in play order; shuffled when shuffle is on.
@@ -31,7 +34,14 @@ type Player = {
   hasNext: boolean;
   // Starts the collection at startIndex, unless that track is already the
   // current one: then playback goes on untouched. Returns whether it started.
-  playCollection: (collection: CollectionSummary, items: PlayableItem[], startIndex: number) => boolean;
+  // items are the tracks loaded so far; when nextCursor is set, the rest of the
+  // collection is fetched in the background and added to the queue.
+  playCollection: (
+    collection: CollectionSummary,
+    items: PlayableItem[],
+    startIndex: number,
+    nextCursor?: string | null,
+  ) => boolean;
   toggle: () => void;
   next: () => void;
   previous: () => void;
@@ -67,6 +77,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const status = useAudioPlayerStatus(player);
   const [queue, setQueue] = useState<Queue | null>(null);
   const [shuffle, setShuffle] = useState(false);
+  // Read by appendRest, which outlives the render that started it.
+  const shuffleRef = useRef(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingSeek, setPendingSeek] = useState<number | null>(null);
@@ -74,6 +86,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const seekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Ignores a stream answer that arrives after the user picked another track.
   const loadId = useRef(0);
+  const queueId = useRef(0);
 
   useEffect(() => {
     setAudioModeAsync({
@@ -139,6 +152,30 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return () => sub.remove();
   }, [player]);
 
+  // Fetches the remaining pages of a collection and appends them to the queue
+  // it was started for. New tracks join the play order at the end, shuffled
+  // among themselves when shuffle is on.
+  const appendRest = async (id: number, collectionId: string, cursor: string) => {
+    let next: string | null | undefined = cursor;
+    try {
+      while (next && id === queueId.current) {
+        const page = await getCollection(collectionId, next);
+        next = page.next_cursor;
+        setQueue((q) => {
+          if (!q || q.id !== id) return q;
+          const added = page.items.map((_, i) => q.items.length + i);
+          return {
+            ...q,
+            items: [...q.items, ...page.items],
+            order: [...q.order, ...(shuffleRef.current ? shuffled(added, added[0]) : added)],
+          };
+        });
+      }
+    } catch (e) {
+      console.warn('rest of the collection not loaded', e);
+    }
+  };
+
   const value: Player = {
     collection: queue?.collection ?? null,
     position: loading ? 0 : (pendingSeek ?? status.currentTime),
@@ -149,7 +186,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     loading,
     error,
     hasNext: !!queue && queue.cursor + 1 < queue.order.length,
-    playCollection: (collection, items, startIndex) => {
+    playCollection: (collection, items, startIndex, nextCursor) => {
       if (queue?.collection.id === collection.id && current?.id === items[startIndex]?.id) {
         if (!wantsPlay && !error) {
           setWantsPlay(true);
@@ -159,7 +196,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
       const all = inOrder(items.length);
       const order = shuffle ? shuffled(all, startIndex) : all;
-      load({ collection, items, order, cursor: shuffle ? 0 : startIndex });
+      const id = ++queueId.current;
+      load({ id, collection, items, order, cursor: shuffle ? 0 : startIndex });
+      if (nextCursor) appendRest(id, collection.id, nextCursor);
       return true;
     },
     toggle: () => {
@@ -194,6 +233,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     },
     toggleShuffle: () => {
       const on = !shuffle;
+      shuffleRef.current = on;
       setShuffle(on);
       if (!queue) return;
       // Keeps the current track and reorders what comes after it.

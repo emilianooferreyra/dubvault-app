@@ -4,7 +4,6 @@ import { StatusBar } from 'expo-status-bar';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
@@ -39,10 +38,12 @@ export default function PlayerScreen() {
     );
   }
 
-  // Before the stream loads, the catalog duration stands in for the player's.
-  const duration = p.status.duration || p.current.duration_ms / 1000;
+  // The catalog duration is known before the stream loads, so the bar never
+  // shows the previous track's length while the next one starts.
+  const duration = p.current.duration_ms / 1000 || p.status.duration;
   const cover = Math.min(width - Spacing.four * 2, 420);
-  const waiting = p.loading || (p.status.isBuffering && !p.status.isLoaded);
+  // While a track loads the button already shows pause: the user asked to play.
+  const showPause = p.wantsPlay;
 
   return (
     <View style={styles.container}>
@@ -54,7 +55,12 @@ export default function PlayerScreen() {
 
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <View style={styles.header}>
-          <IconButton icon={{ ios: 'chevron.down', android: 'keyboard_arrow_down' }} size={26} onPress={router.back} />
+          <IconButton
+            label="Close player"
+            icon={{ ios: 'chevron.down', android: 'keyboard_arrow_down' }}
+            size={26}
+            onPress={router.back}
+          />
           <View style={styles.headerText}>
             <Text style={styles.from}>{FROM[p.collection.type].toUpperCase()}</Text>
             <Text style={styles.headerTitle} numberOfLines={1}>
@@ -77,29 +83,37 @@ export default function PlayerScreen() {
           </Text>
         </View>
 
-        <SeekBar current={p.status.currentTime} duration={duration} onSeek={p.seek} />
+        <SeekBar current={p.position} duration={duration} onSeek={p.seek} />
 
         <View style={styles.transport}>
           <IconButton
+            label={p.shuffle ? 'Shuffle on' : 'Shuffle off'}
             icon={{ ios: 'shuffle', android: 'shuffle' }}
             size={22}
             color={p.shuffle ? FG : FG_DIM}
             onPress={p.toggleShuffle}
             dot={p.shuffle}
           />
-          <IconButton icon={{ ios: 'backward.fill', android: 'skip_previous' }} size={34} onPress={p.previous} />
-          <Pressable onPress={p.toggle} style={({ pressed }) => [styles.play, pressed && styles.pressed]} hitSlop={8}>
-            {waiting ? (
-              <ActivityIndicator color="#000" />
-            ) : (
-              <SymbolView
-                name={p.status.playing ? { ios: 'pause.fill', android: 'pause' } : { ios: 'play.fill', android: 'play_arrow' }}
-                size={34}
-                tintColor="#000"
-              />
-            )}
+          <IconButton
+            label="Previous"
+            icon={{ ios: 'backward.fill', android: 'skip_previous' }}
+            size={34}
+            onPress={p.previous}
+          />
+          <Pressable
+            onPress={p.toggle}
+            style={({ pressed }) => [styles.play, pressed && styles.pressed]}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={showPause ? 'Pause' : 'Play'}>
+            <SymbolView
+              name={showPause ? { ios: 'pause.fill', android: 'pause' } : { ios: 'play.fill', android: 'play_arrow' }}
+              size={34}
+              tintColor="#000"
+            />
           </Pressable>
           <IconButton
+            label="Next"
             icon={{ ios: 'forward.fill', android: 'skip_next' }}
             size={34}
             onPress={p.next}
@@ -115,6 +129,7 @@ export default function PlayerScreen() {
 }
 
 function IconButton({
+  label,
   icon,
   size,
   onPress,
@@ -122,6 +137,7 @@ function IconButton({
   disabled,
   dot,
 }: {
+  label: string;
   icon: SymbolViewProps['name'];
   size: number;
   onPress: () => void;
@@ -134,6 +150,8 @@ function IconButton({
       onPress={onPress}
       disabled={disabled}
       hitSlop={12}
+      accessibilityRole="button"
+      accessibilityLabel={label}
       style={({ pressed }) => [styles.side, { opacity: disabled ? 0.3 : pressed ? 0.5 : 1 }]}>
       <SymbolView name={icon} size={size} tintColor={color} />
       {dot ? <View style={styles.dot} /> : null}
@@ -158,6 +176,8 @@ function SeekBar({ current, duration, onSeek }: { current: number; duration: num
     <View>
       <View
         style={styles.seekArea}
+        accessibilityRole="adjustable"
+        accessibilityLabel="Seek"
         onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}

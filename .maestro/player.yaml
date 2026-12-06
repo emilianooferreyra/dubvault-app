@@ -1,0 +1,28 @@
+# Player behaviour on a simulator or device running the dev build.
+# Start on the Library with the API running and "My Tracks" imported.
+#   maestro test .maestro/player.yaml
+appId: com.emilianooferreyra.dubvault
+---
+- tapOn: "My Tracks.*"
+- tapOn: "Shadows.*"
+- assertVisible: ".*PLAYING FROM PLAYLIST.*"
+- assertVisible: "Pause"
+
+# Closing the player keeps the track going in the mini player.
+- tapOn: "Close player"
+- assertVisible: "Now playing: Shadows.*"
+
+# Tapping the current track again opens the player without restarting it.
+- tapOn: "Shadows.*"
+- assertVisible: ".*PLAYING FROM PLAYLIST.*"
+- assertNotVisible: "0:00"
+
+# Next moves to the following track and keeps playing.
+- tapOn: "Next"
+- assertVisible: "No Eyes"
+- assertVisible: "Pause"
+
+# Seeking keeps the pause control: no play/pause flicker while it buffers.
+- tapOn:
+    point: "70%,75%"
+- assertVisible: "Pause"

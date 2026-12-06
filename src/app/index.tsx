@@ -4,6 +4,7 @@ import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
 import { Artwork } from '@/components/artwork';
 import { ListFooter } from '@/components/list-footer';
+import { MINI_PLAYER_SPACE } from '@/components/mini-player';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -66,7 +67,7 @@ export default function LibraryScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  list: { padding: Spacing.three, gap: Spacing.two },
+  list: { padding: Spacing.three, paddingBottom: MINI_PLAYER_SPACE + Spacing.four, gap: Spacing.two },
   sort: { paddingVertical: Spacing.two },
   row: {
     flexDirection: 'row',

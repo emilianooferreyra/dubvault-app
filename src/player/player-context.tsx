@@ -17,13 +17,21 @@ type Queue = {
 
 type Player = {
   collection: CollectionSummary | null;
+  // Seconds to show on screen: the seek target while a seek settles, 0 while a
+  // new track loads, so the bar never jumps back and forth.
+  position: number;
   current: PlayableItem | null;
   status: AudioStatus;
   shuffle: boolean;
+  // What the user asked for. The controls show this, not the player's own
+  // playing flag, which drops to false while a stream buffers or seeks.
+  wantsPlay: boolean;
   loading: boolean;
   error: string | null;
   hasNext: boolean;
-  playCollection: (collection: CollectionSummary, items: PlayableItem[], startIndex: number) => void;
+  // Starts the collection at startIndex, unless that track is already the
+  // current one: then playback goes on untouched. Returns whether it started.
+  playCollection: (collection: CollectionSummary, items: PlayableItem[], startIndex: number) => boolean;
   toggle: () => void;
   next: () => void;
   previous: () => void;
@@ -61,6 +69,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [shuffle, setShuffle] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingSeek, setPendingSeek] = useState<number | null>(null);
+  const [wantsPlay, setWantsPlay] = useState(false);
+  const seekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Ignores a stream answer that arrives after the user picked another track.
   const loadId = useRef(0);
 
@@ -81,6 +92,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setQueue(q);
     setError(null);
     setLoading(true);
+    setPendingSeek(null);
+    setWantsPlay(true);
     player.pause();
     try {
       const info = await getStream(item.id);
@@ -100,6 +113,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       postPlay(item.id, q.collection.id).catch((e) => console.warn('play not reported', e));
     } catch (e) {
       if (id !== loadId.current) return;
+      setWantsPlay(false);
       setError(
         e instanceof ApiError && e.status === 404 ? 'This track has no audio yet.' : `Could not play: ${String(e)}`,
       );
@@ -116,6 +130,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // Moves to the next track when one ends, also with the screen off.
   const onFinish = useEffectEvent(() => {
     if (queue && queue.cursor + 1 < queue.order.length) load({ ...queue, cursor: queue.cursor + 1 });
+    else setWantsPlay(false);
   });
   useEffect(() => {
     const sub = player.addListener('playbackStatusUpdate', (s) => {
@@ -126,24 +141,41 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const value: Player = {
     collection: queue?.collection ?? null,
+    position: loading ? 0 : (pendingSeek ?? status.currentTime),
     current,
     status,
     shuffle,
+    wantsPlay,
     loading,
     error,
     hasNext: !!queue && queue.cursor + 1 < queue.order.length,
     playCollection: (collection, items, startIndex) => {
+      if (queue?.collection.id === collection.id && current?.id === items[startIndex]?.id) {
+        if (!wantsPlay && !error) {
+          setWantsPlay(true);
+          player.play();
+        }
+        return false;
+      }
       const all = inOrder(items.length);
       const order = shuffle ? shuffled(all, startIndex) : all;
       load({ collection, items, order, cursor: shuffle ? 0 : startIndex });
+      return true;
     },
     toggle: () => {
       if (!current) return;
       if (error) return go(queue!.cursor);
-      if (status.playing) player.pause();
-      else player.play();
+      if (wantsPlay) {
+        setWantsPlay(false);
+        player.pause();
+      } else {
+        setWantsPlay(true);
+        player.play();
+      }
     },
-    next: () => queue && go(queue.cursor + 1),
+    next: () => {
+      if (queue) go(queue.cursor + 1);
+    },
     previous: () => {
       if (!queue) return;
       if (status.currentTime > RESTART_AFTER || queue.cursor === 0) {
@@ -153,7 +185,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
     },
     seek: (seconds) => {
-      player.seekTo(seconds);
+      setPendingSeek(seconds);
+      if (seekTimer.current) clearTimeout(seekTimer.current);
+      player.seekTo(seconds).finally(() => {
+        // The status catches up on its next update; until then keep the target.
+        seekTimer.current = setTimeout(() => setPendingSeek(null), 600);
+      });
     },
     toggleShuffle: () => {
       const on = !shuffle;

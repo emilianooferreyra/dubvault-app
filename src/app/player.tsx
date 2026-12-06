@@ -2,8 +2,9 @@ import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+  PanResponder,
   Pressable,
   StyleSheet,
   Text,
@@ -23,12 +24,27 @@ const FG = '#ffffff';
 const FG_DIM = 'rgba(255,255,255,0.6)';
 const RAIL = 'rgba(255,255,255,0.25)';
 
+// A downward swipe past this distance (points) or speed closes the player.
+const CLOSE_DISTANCE = 80;
+const CLOSE_VELOCITY = 0.8;
+
 const FROM = { playlist: 'Playing from playlist', album: 'Playing from album', podcast: 'Playing from podcast' };
 
 export default function PlayerScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const p = usePlayer();
+  // Swipe down on the top part (header, cover, title) closes the player. The
+  // seek bar and the controls below are left alone, so dragging them never
+  // closes it by accident.
+  const [swipeToClose] = useState(() =>
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) => g.dy > 8 && g.dy > Math.abs(g.dx),
+      onPanResponderRelease: (_, g) => {
+        if (g.dy > CLOSE_DISTANCE || g.vy > CLOSE_VELOCITY) router.back();
+      },
+    }),
+  );
 
   if (!p.current || !p.collection) {
     return (
@@ -54,7 +70,7 @@ export default function PlayerScreen() {
       <View style={[StyleSheet.absoluteFill, styles.shade]} />
 
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-        <View style={styles.header}>
+        <View style={styles.header} {...swipeToClose.panHandlers}>
           <IconButton
             label="Close player"
             icon={{ ios: 'chevron.down', android: 'keyboard_arrow_down' }}
@@ -70,11 +86,11 @@ export default function PlayerScreen() {
           <View style={styles.headerSide} />
         </View>
 
-        <View style={styles.coverBox}>
+        <View style={styles.coverBox} {...swipeToClose.panHandlers}>
           <Artwork url={p.collection.artwork_url} size={cover} style={styles.cover} />
         </View>
 
-        <View style={styles.meta}>
+        <View style={styles.meta} {...swipeToClose.panHandlers}>
           <Text style={styles.title} numberOfLines={1}>
             {p.current.title}
           </Text>
@@ -164,9 +180,13 @@ function IconButton({
 function SeekBar({ current, duration, onSeek }: { current: number; duration: number; onSeek: (s: number) => void }) {
   const [width, setWidth] = useState(0);
   const [dragging, setDragging] = useState<number | null>(null);
+  // Screen x of the bar's left edge, taken when the touch starts. locationX
+  // is relative to the view under the finger, so it jumps once the finger
+  // leaves the bar; pageX minus this origin does not.
+  const origin = useRef(0);
 
   const at = (e: GestureResponderEvent) =>
-    width && duration ? Math.min(1, Math.max(0, e.nativeEvent.locationX / width)) * duration : 0;
+    width && duration ? Math.min(1, Math.max(0, (e.nativeEvent.pageX - origin.current) / width)) * duration : 0;
 
   const shown = dragging ?? current;
   const fraction = duration ? Math.min(1, shown / duration) : 0;
@@ -182,13 +202,18 @@ function SeekBar({ current, duration, onSeek }: { current: number; duration: num
         onStartShouldSetResponder={() => true}
         onMoveShouldSetResponder={() => true}
         onResponderTerminationRequest={() => false}
-        onResponderGrant={(e) => setDragging(at(e))}
+        onResponderGrant={(e) => {
+          origin.current = e.nativeEvent.pageX - e.nativeEvent.locationX;
+          setDragging(at(e));
+        }}
         onResponderMove={(e) => setDragging(at(e))}
         onResponderRelease={(e) => {
           onSeek(at(e));
           setDragging(null);
         }}
-        onResponderTerminate={() => setDragging(null)}>
+        onResponderTerminate={() => {
+          setDragging(null);
+        }}>
         <View pointerEvents="none" style={styles.rail}>
           <View style={[styles.fill, { width: fraction * width }]} />
         </View>

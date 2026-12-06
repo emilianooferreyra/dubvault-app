@@ -7,6 +7,10 @@ import { ApiError, getCollection, getStream, postPlay, type CollectionSummary, t
 const RESTART_AFTER = 3;
 // Waits between retries of a collection page that failed to load.
 const PAGE_RETRY_MS = [1000, 2000, 4000, 8000, 16000];
+// Playback counts as having reached a seek target within this many seconds.
+const SEEK_REACHED = 1;
+// The bar stops showing a seek target that playback never reported reaching.
+const SEEK_GIVE_UP_MS = 5000;
 
 type Queue = {
   // Identifies one playCollection call, so pages fetched for an older queue
@@ -105,6 +109,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [pendingSeek, setPendingSeek] = useState<number | null>(null);
   const [wantsPlay, setWantsPlay] = useState(false);
   const seekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Where the last seek goes; the bar shows it until playback gets there.
+  const seekTarget = useRef<number | null>(null);
+  // A seek asked for before the stream loaded; applied once it has.
+  const deferredSeek = useRef<number | null>(null);
   // Ignores a stream answer that arrives after the user picked another track.
   const loadId = useRef(0);
   const queueId = useRef(0);
@@ -128,6 +136,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setError(null);
     setLoading(true);
     setPendingSeek(null);
+    seekTarget.current = null;
+    deferredSeek.current = null;
     setWantsPlay(true);
     player.pause();
     try {
@@ -232,6 +242,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const sub = player.addListener('playbackStatusUpdate', (s) => {
       if (s.didJustFinish) onFinish();
+      if (!s.isLoaded) return;
+      if (deferredSeek.current !== null) {
+        const to = deferredSeek.current;
+        deferredSeek.current = null;
+        player.seekTo(to).catch((e) => console.warn('seek', e));
+      } else if (seekTarget.current !== null && Math.abs(s.currentTime - seekTarget.current) < SEEK_REACHED) {
+        seekTarget.current = null;
+        setPendingSeek(null);
+      }
     });
     return () => sub.remove();
   }, [player]);
@@ -291,11 +310,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     },
     seek: (seconds) => {
       setPendingSeek(seconds);
+      seekTarget.current = seconds;
+      if (status.isLoaded) player.seekTo(seconds).catch((e) => console.warn('seek', e));
+      else deferredSeek.current = seconds;
+      // The status listener clears the target once playback reaches it; this
+      // only covers a status that never arrives (paused, or a failed seek).
       if (seekTimer.current) clearTimeout(seekTimer.current);
-      player.seekTo(seconds).finally(() => {
-        // The status catches up on its next update; until then keep the target.
-        seekTimer.current = setTimeout(() => setPendingSeek(null), 600);
-      });
+      seekTimer.current = setTimeout(() => {
+        if (seekTarget.current !== seconds) return;
+        seekTarget.current = null;
+        setPendingSeek(null);
+      }, SEEK_GIVE_UP_MS);
     },
     toggleShuffle: () => {
       const on = !shuffle;

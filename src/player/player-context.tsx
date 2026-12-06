@@ -26,8 +26,8 @@ type Queue = {
 
 type Player = {
   collection: CollectionSummary | null;
-  // Seconds to show on screen: the seek target while a seek settles, 0 while a
-  // new track loads, so the bar never jumps back and forth.
+  // Seconds to show on screen: the seek target while a seek settles, else 0
+  // while a new track loads, so the bar never jumps back and forth.
   position: number;
   current: PlayableItem | null;
   status: AudioStatus;
@@ -113,6 +113,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const seekTarget = useRef<number | null>(null);
   // A seek asked for before the stream loaded; applied once it has.
   const deferredSeek = useRef<number | null>(null);
+  // The player holds the current track's stream. False from the moment a
+  // track is picked until replace(): until then the status (isLoaded too)
+  // still describes the previous track.
+  const sourceReady = useRef(false);
   // Ignores a stream answer that arrives after the user picked another track.
   const loadId = useRef(0);
   const queueId = useRef(0);
@@ -138,12 +142,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setPendingSeek(null);
     seekTarget.current = null;
     deferredSeek.current = null;
+    sourceReady.current = false;
     setWantsPlay(true);
     player.pause();
     try {
       const info = await getStream(item.id);
       if (id !== loadId.current) return;
       player.replace({ uri: info.manifest_url });
+      sourceReady.current = true;
       player.setActiveForLockScreen(
         true,
         {
@@ -242,7 +248,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const sub = player.addListener('playbackStatusUpdate', (s) => {
       if (s.didJustFinish) onFinish();
-      if (!s.isLoaded) return;
+      if (!s.isLoaded || !sourceReady.current) return;
       if (deferredSeek.current !== null) {
         const to = deferredSeek.current;
         deferredSeek.current = null;
@@ -257,7 +263,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const value: Player = {
     collection: queue?.collection ?? null,
-    position: loading ? 0 : (pendingSeek ?? status.currentTime),
+    position: pendingSeek ?? (loading ? 0 : status.currentTime),
     current,
     status,
     shuffle,
@@ -311,7 +317,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     seek: (seconds) => {
       setPendingSeek(seconds);
       seekTarget.current = seconds;
-      if (status.isLoaded) player.seekTo(seconds).catch((e) => console.warn('seek', e));
+      if (sourceReady.current && status.isLoaded) player.seekTo(seconds).catch((e) => console.warn('seek', e));
       else deferredSeek.current = seconds;
       // The status listener clears the target once playback reaches it; this
       // only covers a status that never arrives (paused, or a failed seek).

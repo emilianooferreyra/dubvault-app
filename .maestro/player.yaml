@@ -3,7 +3,13 @@
 #   maestro test .maestro/player.yaml
 appId: com.emilianooferreyra.dubvault
 ---
+- extendedWaitUntil:
+    visible: "My Tracks.*"
+    timeout: 20000
 - tapOn: "My Tracks.*"
+- extendedWaitUntil:
+    visible: "Shadows.*"
+    timeout: 20000
 - tapOn: "Shadows.*"
 - assertVisible: ".*PLAYING FROM PLAYLIST.*"
 - assertVisible: "Pause"

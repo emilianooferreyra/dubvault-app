@@ -64,6 +64,8 @@ export function usePages<P extends Page>(key: string, fetchPage: (cursor?: strin
   return {
     first: state.first,
     items: state.items as P['items'],
+    // Cursor of the next page not loaded yet, null when the list is complete.
+    cursor: state.cursor,
     loading: state.loading,
     error: state.error,
     more: () => {

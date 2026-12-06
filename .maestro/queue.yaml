@@ -1,0 +1,19 @@
+# Play from the top and walk to the last track of a collection longer than one
+# API page (20 items). Start on the Library with "My Tracks" (21 songs) imported.
+#   maestro test .maestro/queue.yaml
+appId: com.emilianooferreyra.dubvault
+---
+- extendedWaitUntil:
+    visible: "My Tracks.*"
+    timeout: 20000
+- tapOn: "My Tracks.*"
+- extendedWaitUntil:
+    visible: "Play"
+    timeout: 20000
+- tapOn: "Play"
+- assertVisible: ".*PLAYING FROM PLAYLIST.*"
+- repeat:
+    times: 20
+    commands:
+      - tapOn: "Next"
+- assertVisible: "You & I \\(feat. Holybrune\\)"
